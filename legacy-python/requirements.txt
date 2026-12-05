@@ -1,0 +1,3 @@
+certifi
+pywebview>=5
+keyring; sys_platform != "win32"

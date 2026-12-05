@@ -105,7 +105,9 @@ C_PLAY_HOV  = "#38b86b"
 C_BTN       = "#1b2a46"
 C_BTN_HOV   = "#26395e"
 
-FONT        = "Segoe UI"
+FONT        = "Segoe UI"          # replaced at startup on Linux/macOS (pick_fonts)
+FONT_MONO   = "Consolas"
+IS_WINDOWS  = os.name == "nt"
 
 # Window icon (64 px PNG, base64); the .exe icon comes from nexus.ico at build time.
 ICON_PNG_B64 = (
@@ -270,6 +272,12 @@ STRINGS = {
         "about_text": "{app} {ver}\nBasiert auf Octo Updater von {author}\n{project}\nKontakt: {contact}",
         "support_author": "Original-Autor unterstützen:",
         "save": "Speichern", "logs": "Protokoll",
+        "linux_no_launcher": "Bezgelor-Linux-Launcher nicht gefunden — bitte zuerst den offiziellen Linux-Installer ausführen (Download-Seite).",
+        "set_linux": "Linux-Start", "set_linux_found": "✓ bezgelor-launcher gefunden: {path}",
+        "set_linux_missing": "✗ bezgelor-launcher fehlt (offizieller Linux-Installer)",
+        "set_linux_guide": "Anleitung",
+        "portal_failed": "Portalfenster konnte nicht starten — Seite im Browser geöffnet. Details: {log}",
+        "remember_keyring": "Zugangsdaten im Schlüsselbund speichern",
         "login_title": "Anmelden", "email": "E-Mail", "password": "Passwort",
         "remember": "Zugangsdaten speichern (mit Windows-Konto verschlüsselt)",
         "login_btn": "Anmelden", "logged_in_as": "Konto: {email}",
@@ -345,6 +353,12 @@ STRINGS = {
         "about_text": "{app} {ver}\nBased on Octo Updater by {author}\n{project}\nContact: {contact}",
         "support_author": "Support the original author:",
         "save": "Save", "logs": "Log",
+        "linux_no_launcher": "Bezgelor Linux launcher not found — run the official Linux installer first (download page).",
+        "set_linux": "Linux start", "set_linux_found": "✓ bezgelor-launcher found: {path}",
+        "set_linux_missing": "✗ bezgelor-launcher missing (official Linux installer)",
+        "set_linux_guide": "Guide",
+        "portal_failed": "The portal window could not start — opened the page in the browser. Details: {log}",
+        "remember_keyring": "Save credentials in the system keyring",
         "login_title": "Sign in", "email": "Email", "password": "Password",
         "remember": "Save credentials (encrypted with your Windows account)",
         "login_btn": "Sign in", "logged_in_as": "Account: {email}",
@@ -420,6 +434,12 @@ STRINGS = {
         "about_text": "{app} {ver}\nBasé sur Octo Updater de {author}\n{project}\nContact : {contact}",
         "support_author": "Soutenir l'auteur original :",
         "save": "Enregistrer", "logs": "Journal",
+        "linux_no_launcher": "Lanceur Linux de Bezgelor introuvable — exécutez d'abord l'installateur Linux officiel (page de téléchargement).",
+        "set_linux": "Lancement Linux", "set_linux_found": "✓ bezgelor-launcher trouvé : {path}",
+        "set_linux_missing": "✗ bezgelor-launcher manquant (installateur Linux officiel)",
+        "set_linux_guide": "Guide",
+        "portal_failed": "La fenêtre du portail n'a pas pu démarrer — page ouverte dans le navigateur. Détails : {log}",
+        "remember_keyring": "Enregistrer les identifiants dans le trousseau du système",
         "login_title": "Connexion", "email": "E-mail", "password": "Mot de passe",
         "remember": "Enregistrer les identifiants (chiffrés avec votre compte Windows)",
         "login_btn": "Se connecter", "logged_in_as": "Compte : {email}",
@@ -607,20 +627,76 @@ def game_dir_from_pick(path: str) -> str:
     return path
 
 
+# ── Linux: Bezgelor's own installer (tools/linux/bezgelor-linux.sh) sets up
+#    Proton-GE through umu-launcher, a Wine prefix and `bezgelor-launcher`. The
+#    launcher hands the start to it: Wine always puts the program name in front
+#    of the arguments, and WildStar64.exe then starts the 32-bit patcher instead.
+
+def _xdg(var: str, default: str) -> str:
+    return os.environ.get(var) or os.path.join(os.path.expanduser("~"), default)
+
+
+def bezgelor_linux_conf() -> dict:
+    """SERVER / CLIENT_DIR / PREFIX from ~/.config/bezgelor/linux.conf, with the
+    installer's defaults (read, never sourced)."""
+    data_home = _xdg("XDG_DATA_HOME", ".local/share")
+    conf = {"SERVER": "", "CLIENT_DIR": "", "PREFIX": ""}
+    path = os.path.join(_xdg("XDG_CONFIG_HOME", ".config"), "bezgelor", "linux.conf")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r'^(SERVER|CLIENT_DIR|PREFIX)="(.*)"\s*$', line)
+                if m:
+                    conf[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    conf["PREFIX"] = conf["PREFIX"] or os.path.join(data_home, "bezgelor", "prefix")
+    conf["CLIENT_DIR"] = conf["CLIENT_DIR"] or os.path.join(data_home, "bezgelor", "client")
+    return conf
+
+
+def find_bezgelor_launcher() -> str | None:
+    if IS_WINDOWS:
+        return None
+    for p in (os.path.join(os.path.expanduser("~"), ".local", "bin", "bezgelor-launcher"),
+              shutil.which("bezgelor-launcher")):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def client_dir_of(exe: str) -> str:
+    """The folder holding Client64 (what bezgelor-launcher calls the client folder)."""
+    d = os.path.dirname(exe)
+    return os.path.dirname(d) if os.path.basename(d).lower() == "client64" else d
+
+
 def detect_game_dir() -> str:
     cfg_dir = cfg_get("game_dir")
     if cfg_dir:
         return cfg_dir
-    for d in GAME_DIR_CANDIDATES:
+    candidates = list(GAME_DIR_CANDIDATES) if IS_WINDOWS else []
+    if not IS_WINDOWS:
+        conf = bezgelor_linux_conf()
+        candidates += [conf["CLIENT_DIR"],
+                       os.path.join(conf["PREFIX"], "drive_c", "Program Files (x86)",
+                                    "NCSOFT", "WildStar"),
+                       os.path.join(os.path.expanduser("~"), "Games", "WildStar")]
+    for d in candidates:
         if find_game_exe(d):
             return d
     return ""
 
 
 def default_addons_dir() -> str:
-    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"),
-                                                     ".config")
-    return os.path.join(base, "NCSOFT", "WildStar", "Addons")
+    if IS_WINDOWS:
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"),
+                                                         "AppData", "Roaming")
+        return os.path.join(base, "NCSOFT", "WildStar", "Addons")
+    # Proton runs the game as Windows user "steamuser" inside the prefix.
+    return os.path.join(bezgelor_linux_conf()["PREFIX"], "drive_c", "users",
+                        "steamuser", "AppData", "Roaming", "NCSOFT", "WildStar",
+                        "Addons")
 
 
 def addons_dir() -> str:
@@ -638,11 +714,19 @@ def launch_game(exe: str, lang: str):
     holds only the arguments (CreateProcess with a separate application name)."""
     args = launch_args(lang)
     cwd = os.path.dirname(exe)
-    if os.name == "nt":
+    if IS_WINDOWS:
         # With `executable` set, Popen passes it as lpApplicationName and the
         # string unchanged as lpCommandLine — exactly like the .bat's CreateProcess.
         return subprocess.Popen(args, executable=exe, cwd=cwd)
-    return subprocess.Popen(["wine", exe, *args.split()], cwd=cwd)
+    launcher = find_bezgelor_launcher()
+    if not launcher:
+        raise RuntimeError(tr("linux_no_launcher"))
+    cmd = [launcher, "play", "--server", server_host(), "--client-dir", client_dir_of(exe)]
+    if lang != "en":
+        # bezgelor-launcher always passes /lang en; arguments after -- are appended
+        cmd += ["--", "/lang", lang]
+    return subprocess.Popen(cmd, start_new_session=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1176,29 +1260,68 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
         kernel32.LocalFree(out.pbData)
 
 
+KEYRING_SERVICE = "NexusLauncher"
+
+
+def _keyring():
+    """The system keyring (Secret Service / KWallet / macOS Keychain) through the
+    optional `keyring` package, or None when there is no usable backend."""
+    try:
+        import keyring
+        from keyring.backends import fail
+        kr = keyring.get_keyring()
+        if isinstance(kr, fail.Keyring) or "fail" in type(kr).__module__ \
+                or "null" in type(kr).__module__:
+            return None
+        return keyring
+    except Exception:
+        return None
+
+
 def can_store_credentials() -> bool:
-    return os.name == "nt"
+    return IS_WINDOWS or _keyring() is not None
 
 
 def save_credentials(email: str, password: str):
     import base64
-    blob = _dpapi(json.dumps({"email": email, "password": password}).encode(), True)
-    update_config(lambda c: c.__setitem__("portal_login", {
-        "email": email, "blob": base64.b64encode(blob).decode()}))
+    if IS_WINDOWS:
+        blob = _dpapi(json.dumps({"email": email, "password": password}).encode(), True)
+        entry = {"email": email, "blob": base64.b64encode(blob).decode()}
+    else:
+        kr = _keyring()
+        if kr is None:
+            raise RuntimeError("no system keyring")
+        kr.set_password(KEYRING_SERVICE, email, password)
+        entry = {"email": email, "store": "keyring"}
+    update_config(lambda c: c.__setitem__("portal_login", entry))
 
 
 def load_credentials() -> dict | None:
     import base64
     entry = cfg_get("portal_login")
-    if not entry or not can_store_credentials():
+    if not entry:
         return None
     try:
-        return json.loads(_dpapi(base64.b64decode(entry["blob"]), False).decode())
+        if entry.get("store") == "keyring":
+            kr = _keyring()
+            pw = kr.get_password(KEYRING_SERVICE, entry["email"]) if kr else None
+            return {"email": entry["email"], "password": pw} if pw else None
+        if IS_WINDOWS and entry.get("blob"):
+            return json.loads(_dpapi(base64.b64decode(entry["blob"]), False).decode())
     except Exception:
         return None
+    return None
 
 
 def clear_credentials():
+    entry = cfg_get("portal_login") or {}
+    if entry.get("store") == "keyring":
+        kr = _keyring()
+        try:
+            if kr:
+                kr.delete_password(KEYRING_SERVICE, entry["email"])
+        except Exception:
+            pass
     update_config(lambda c: c.pop("portal_login", None))
 
 
@@ -1396,7 +1519,13 @@ def run_portal(url: str):
             return
         _portal_say("LOGIN_FAIL timeout")
 
-    webview.start(driver, private_mode=False, storage_path=WEBVIEW_DIR)
+    try:
+        webview.start(driver, private_mode=False, storage_path=WEBVIEW_DIR)
+    except Exception as e:
+        # Linux without GTK/WebKit or Qt WebEngine: pywebview cannot open a window
+        _plog(f"webview failed: {e!r}")
+        _portal_say("PORTAL_FAIL")
+        webbrowser.open(url)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1558,6 +1687,7 @@ class NexusLauncher(tk.Tk):
         super().__init__()
         global _LANG
         _LANG = cfg_get("ui_lang") or _guess_lang()
+        pick_fonts(self)
         self._sc = max(1.0, self.winfo_fpixels("1i") / 96.0)
         self.tk.call("tk", "scaling", self._sc * 96.0 / 72.0)
         self.withdraw()
@@ -2266,7 +2396,8 @@ class NexusLauncher(tk.Tk):
             e.bind("<Return>", lambda _e: do_login())
         rv = tk.BooleanVar(value=can_store_credentials())
         if can_store_credentials():
-            tk.Checkbutton(box, text=tr("remember"), variable=rv, bg=C_PANEL2,
+            tk.Checkbutton(box, text=tr("remember") if IS_WINDOWS else tr("remember_keyring"),
+                           variable=rv, bg=C_PANEL2,
                            fg=C_TEXT, selectcolor=C_BG, activebackground=C_PANEL2,
                            activeforeground=C_TEXT, font=(FONT, 8)).grid(
                 row=3, column=1, sticky="w")
@@ -2330,8 +2461,6 @@ class NexusLauncher(tk.Tk):
             return
         self._portal_proc = proc
         email = (creds or {}).get("email", "")
-        if not creds:
-            return
 
         def reader():
             seen, deadline = 0, time.time() + 120
@@ -2347,6 +2476,8 @@ class NexusLauncher(tk.Tk):
                         log(tr("login_ok", email=email), "ok")
                     elif line == "LOGIN_TOTP":
                         log(tr("login_totp"))
+                    elif line == "PORTAL_FAIL":
+                        log(tr("portal_failed", log=PORTAL_LOG), "err")
                     elif line.startswith("LOGIN_FAIL"):
                         log(tr("login_fail", msg=line[10:].strip() or "?")
                             + f"  ({PORTAL_LOG})", "err")
@@ -2381,6 +2512,10 @@ class NexusLauncher(tk.Tk):
                 log(tr("set_found") + f" — {find_game_exe(picked)}", "ok")
             elif picked:
                 log(tr("set_notfound"), "err")
+            return
+        if not IS_WINDOWS and not find_bezgelor_launcher():
+            log(tr("linux_no_launcher"), "err")
+            webbrowser.open(server_url() + "/download")
             return
         log(tr("launching"))
         try:
@@ -2474,6 +2609,16 @@ class NexusLauncher(tk.Tk):
                        fg=C_TEXT, selectcolor=C_BG, activebackground=C_PANEL,
                        activeforeground=C_TEXT, font=(FONT, 9)).grid(
             row=6, column=1, sticky="w", pady=6)
+        if not IS_WINDOWS:
+            label(7, tr("set_linux"))
+            bl = find_bezgelor_launcher()
+            tk.Label(frm, text=tr("set_linux_found", path=bl) if bl
+                     else tr("set_linux_missing"), bg=C_PANEL,
+                     fg=C_OK if bl else C_ERR, font=(FONT, 8)).grid(
+                row=7, column=1, sticky="w")
+            flat_button(frm, tr("set_linux_guide"),
+                        lambda: webbrowser.open(server_url() + "/download"),
+                        font=(FONT, 8)).grid(row=7, column=2, padx=(6, 0), sticky="w")
 
         about = tk.Frame(dlg, bg=C_PANEL2)
         about.pack(fill="x", padx=pad, pady=(0, pad))
@@ -2539,7 +2684,7 @@ class NexusLauncher(tk.Tk):
         win.transient(parent)
         bar = tk.Frame(win, bg=C_PANEL)
         bar.pack(side="bottom", fill="x")
-        t = tk.Text(win, bg=C_BG, fg=C_TEXT, font=("Consolas", 9), bd=0,
+        t = tk.Text(win, bg=C_BG, fg=C_TEXT, font=(FONT_MONO, 9), bd=0,
                     highlightthickness=0, padx=10, pady=8)
         t.pack(fill="both", expand=True)
         t.insert("end", "\n".join(_LOG_LINES))
@@ -2559,6 +2704,31 @@ class NexusLauncher(tk.Tk):
         win.bind("<Escape>", lambda e: close())
         win.grab_set()
         win.focus_set()
+
+
+def pick_fonts(root):
+    """Segoe UI / Consolas exist only on Windows; elsewhere use the first
+    installed family from a list of common desktop fonts."""
+    global FONT, FONT_MONO
+    if IS_WINDOWS:
+        return
+    try:
+        from tkinter import font as tkfont
+        fams = set(tkfont.families(root))
+    except Exception:
+        return
+    for name in ("Noto Sans", "Cantarell", "Ubuntu", "Inter", "DejaVu Sans",
+                 "Liberation Sans", "Helvetica"):
+        if name in fams:
+            FONT = name
+            break
+    else:
+        FONT = "TkDefaultFont"
+    for name in ("Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono",
+                 "Ubuntu Mono", "Courier"):
+        if name in fams:
+            FONT_MONO = name
+            break
 
 
 def _guess_lang() -> str:

@@ -1,7 +1,8 @@
 # Nexus Launcher
 
-A desktop launcher and addon manager for **WildStar** (client build 16042) on the
-[Bezgelor](https://bezgelor.com) community server. Interface in German, English and French.
+Launcher and addon manager for **WildStar** (client build 16042) on the
+[Bezgelor](https://bezgelor.com) community server — for Windows, Linux and macOS, built with
+[Tauri 2](https://tauri.app). Interface in German, English and French.
 
 > Derived from **[Octo Updater](https://github.com/rebasedkon/octo-updater) by rebasedkon**
 > (inskon@proton.me · Discord: rebazed). Support the original author:
@@ -16,74 +17,105 @@ Not affiliated with NCSOFT, Carbine Studios or the Bezgelor project.
 | --- | --- |
 | ![Addons](docs/screenshots/addons.png) | ![Account](docs/screenshots/account.png) |
 
-![Settings](docs/screenshots/settings.png)
+| Settings | Themes |
+| --- | --- |
+| ![Settings](docs/screenshots/settings.png) | ![Themes: Nexus, Blighthaven, Whitevale, Crimson Isle, Everstar Grove](docs/screenshots/themes.png) |
 
 ## Features
 
-- **Play**: starts `Client64\WildStar64.exe` with the same arguments as the server's own
-  launcher (`/auth bezgelor.com /authNc bezgelor.com /lang … /patcher bezgelor.com
-  /SettingsKey WildStar /realmDataCenterId 9`), via `CreateProcess` with the command line
-  holding only the arguments. The game folder or `WildStar64.exe` can be chosen in
-  Settings or straight from the button; game language en/de/fr.
-- **Server status**: online players and the current release, from the website's home page,
-  refreshed every minute.
-- **News** and **Release notes**: read from `bezgelor.com/news` and
-  `bezgelor.com/community/release-notes`, with clickable links.
-- **Addons** in `%APPDATA%\NCSOFT\WildStar\Addons`:
-  - from **Git** (GitHub, GitLab, Codeberg, Gitea): repo archive pinned to the latest commit,
-    no Git client needed;
-  - from **CurseForge** by project URL, without an API key (metadata via
-    [CFWidget](https://www.cfwidget.com/), files from the forgecdn CDN);
-  - recommended: the server's **Bezgelor Field Kit** (from the website) and **BezLFG**;
-  - update check, update all, remove, manually installed addons are listed too;
-  - archives can hold several addons (every folder with a `toc.xml` is installed).
-- **Account**: sign in once in the launcher (optionally saved, encrypted with Windows DPAPI
-  for the current Windows user). Dashboard, characters, bug reports and account settings
-  then open in their own window (pywebview / WebView2) already signed in: the window fills
-  in the site's sign-in form itself and goes on to the chosen page. Two-factor codes are
-  entered in that window. Without pywebview the default browser opens (no auto sign-in).
-- HTTPS only, host allowlists, path-traversal-safe extraction, atomic config writes
-  (from Octo Updater).
+- **Play** — starts WildStar with the server launcher's arguments
+  (`/auth bezgelor.com /authNc bezgelor.com /lang … /patcher bezgelor.com /SettingsKey WildStar /realmDataCenterId 9`).
+  WildStar64.exe needs a command line that begins with `/auth`, so:
+  - **Windows:** `CreateProcessW` with the arguments only (like the server's `.bat`).
+  - **Linux:** Bezgelor's own setup — `bezgelor-launcher play` (Proton-GE via umu-launcher).
+  - **macOS (experimental):** Bezgelor's `wildstar-wine.sh` with CrossOver or the Game Porting
+    Toolkit (untested by Bezgelor).
+- **Server status** (players online, current release), **News** and **Release notes** from the
+  website.
+- **Addons:** Git (GitHub, GitLab, Codeberg, Gitea) and CurseForge by project URL (no API key;
+  metadata via [CFWidget](https://www.cfwidget.com/)); update check, update all, remove;
+  manually installed addons are listed. Recommended: Bezgelor Field Kit, BezLFG and the curated
+  [WildstarAddons](https://github.com/voxan-dev/WildstarAddons) collection — read from its
+  `manifest.json` at start, so new addons there appear without a launcher update; addon
+  packages with several folders (ForgeUI, CandyUI) are installed as a whole.
+- **Themes:** Nexus, Blighthaven, Whitevale, Crimson Isle, Everstar Grove (Settings).
+- **Account:** sign in once in the launcher (checked in the background, no window); dashboard, characters, bug reports and account
+  settings open in a portal window that signs in by itself and goes straight to the page.
 
-## Run from source
+## Test status
 
-```
-python -m pip install -r requirements.txt   # optional: certifi, pywebview
-python nexus_launcher.py
-```
+| System | Status |
+| --- | --- |
+| Windows 10/11 | **Tested** in daily use: game start, addons, portal sign-in, themes. |
+| Linux | **Not tested on a real system.** The launcher's interface, addon installation and portal sign-in were only checked in a development container; the game start through `bezgelor-launcher` and the addon path inside the Proton prefix are untested. |
+| macOS | **Not tested at all.** Built by GitHub Actions only; the game start relies on Bezgelor's `wildstar-wine.sh`, which Bezgelor itself marks as untested. |
 
-Python 3.10+ with Tkinter. Data lives in `%LOCALAPPDATA%\NexusLauncher`.
+Reports from Linux and macOS players are welcome (issues).
 
-## Build the .exe
+## Install
 
-```
-build.bat
-```
+Download from the [releases](../../releases):
 
-or by hand:
+| System | File |
+| --- | --- |
+| Windows 10/11 | `.msi` / `-setup.exe`, or **portable**: `NexusLauncher-portable-windows-x64.zip` (WebView2 is part of Windows) |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+| macOS | `.dmg` — unsigned: right-click the app → Open |
 
-```
-python -m pip install pyinstaller certifi "pywebview>=5"
-python -m PyInstaller --onefile --windowed --name NexusLauncher --icon nexus.ico --collect-all webview nexus_launcher.py
-```
+**Portable (Windows):** unzip anywhere and start `NexusLauncher.exe`. The `portable.txt` next to
+it switches on portable mode: settings and the portal profile go to `NexusLauncherData\` beside
+the exe, so the folder can be moved or copied as a whole. Saved passwords stay in the Windows
+Credential Manager. A self-built `src-tauri\target\release\nexus-launcher.exe` works the same
+way: copy it into a folder and add an empty `portable.txt`. On Linux the `.AppImage` is portable
+anyway (portable mode works there too); on macOS the `.app` can live anywhere.
+
+**Linux:** first run Bezgelor's Linux installer from the
+[download page](https://bezgelor.com/download) (`bezgelor-linux.sh install`). The launcher reads
+client folder and prefix from `~/.config/bezgelor/linux.conf`, installs addons into the prefix
+(`drive_c/users/steamuser/AppData/Roaming/NCSOFT/WildStar/Addons`) and starts the game through
+`bezgelor-launcher`. A game language other than English is passed as an extra `/lang` after the
+installer's own `/lang en` (untested whether the client takes the last one).
+
+**macOS:** Settings → set the path of `wildstar-wine.sh` (from a checkout of the Bezgelor
+repository, `tools/macos/`), the Wine binary and the prefix/bottle.
 
 ## Security
 
-- The account password goes to the website the same way as a manual sign-in: the portal
-  window fills in the site's sign-in form, which sends it over its TLS WebSocket. The
-  launcher only submits once the page is connected and blocks a plain browser submit, so
-  the password never ends up in a URL.
-- From launcher to portal window the credentials travel DPAPI-encrypted in the child's
-  environment, never on the command line or on disk in plain text. Saved credentials are
-  DPAPI-encrypted for the current Windows user (any program running as that user can
-  decrypt them, as with any DPAPI secret).
-- Diagnostics of the automatic sign-in: `%LOCALAPPDATA%\NexusLauncher\portal.log` (no
-  credentials are written to it).
+- All network access is HTTPS-only with host allowlists; redirects must stay on HTTPS; addon
+  archives are extracted without path traversal and installed by staged copy + rename.
+- The password goes to the website the same way as a manual sign-in: the portal window fills in
+  the site's sign-in form, which sends it over the site's TLS WebSocket. It submits only after the
+  page is connected and blocks a plain browser submit, so the password never ends up in a URL.
+- Saved credentials go to the system credential store (Windows Credential Manager, macOS
+  Keychain, Secret Service / GNOME Keyring / KWallet on Linux); the config file holds only the
+  e-mail address. Without a store, credentials last for the session.
+- The portal window shows the server's own pages. It may call exactly one launcher command
+  (`portal_report`, to report a failed sign-in), granted at runtime for the server's URL only.
+
+## Development
+
+Requirements: [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) (stable) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) of your system (Windows: MSVC build
+tools; Linux: `libwebkit2gtk-4.1-dev` and friends; macOS: Xcode command line tools).
+
+```
+npm install
+npm run tauri dev      # run
+npm run tauri build    # installers in src-tauri/target/release/bundle/
+```
+
+Tests: `npx tsc` and `cargo test --manifest-path src-tauri/Cargo.toml`. Debug builds read the
+website from local files when `NEXUS_FAKE_SITE` points to a folder with `home.html`, `news.html`
+and `community_release-notes.html` (UI tests without network; not in release builds).
+
+GitHub Actions (`.github/workflows/release.yml`) builds all three systems on every push and
+attaches the installers to a draft release for tags `v*`.
+
+The Python/Tkinter version 1.x is kept in [`legacy-python/`](legacy-python/).
 
 ## Notes
 
-- The website has no JSON API; news, release notes and the player count are read from its
-  HTML. If the site's markup changes, those parsers (`parse_status`, `_SiteParser`) need
-  an update.
-- The automatic sign-in fills in the site's LiveView sign-in form. If the form changes
-  (field names `login[email]` / `login[password]`), `_LOGIN_JS` needs an update.
+- The website has no JSON API; status, news and release notes are read from its HTML
+  (`src/parse.ts`). If the site's markup changes, the parser needs an update.
+- The automatic sign-in fills in the site's LiveView form (`login[email]`, `login[password]`,
+  `src-tauri/src/portal.rs`). If that form changes, the script needs an update.

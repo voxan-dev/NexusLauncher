@@ -1,0 +1,98 @@
+# Builds Nexus Launcher for Windows, Linux and macOS.
+# - push / pull request: type-check, Rust tests, and a build on all three systems
+# - tag "v*": the same builds, attached to a draft GitHub release
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libdbus-1-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Type-check and Rust tests
+        run: |
+          npx tsc
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build (and release on tags)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: "Nexus Launcher ${{ github.ref_name }}"
+          releaseBody: "See CHANGELOG.md. Windows: .msi, -setup.exe or the portable .zip · Linux: .AppImage / .deb / .rpm · macOS: .dmg (unsigned: right-click → Open)."
+          releaseDraft: true
+          args: ${{ matrix.args }}
+
+      - name: Portable package (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item src-tauri/target/release/nexus-launcher.exe portable/NexusLauncher.exe
+          Set-Content portable/portable.txt "Portable mode: settings and the portal profile are stored in NexusLauncherData next to this file. Saved passwords stay in the Windows Credential Manager."
+          Compress-Archive -Path portable/* -DestinationPath NexusLauncher-portable-windows-x64.zip -Force
+
+      - name: Attach portable zip to the release
+        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" NexusLauncher-portable-windows-x64.zip --clobber
+
+      - name: Keep build output (non-tag runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-launcher-${{ matrix.platform }}
+          path: |
+            src-tauri/target/**/release/bundle/**/*.msi
+            src-tauri/target/**/release/bundle/**/*.exe
+            src-tauri/target/**/release/bundle/**/*.AppImage
+            src-tauri/target/**/release/bundle/**/*.deb
+            src-tauri/target/**/release/bundle/**/*.rpm
+            src-tauri/target/**/release/bundle/**/*.dmg
+            NexusLauncher-portable-windows-x64.zip
+          if-no-files-found: ignore
