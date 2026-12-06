@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.0.1 — 2026-12-06
+
+Linux fixes, tested on CachyOS.
 
 - Linux game start: `bezgelor-launcher` now gets a clean environment (the AppImage's
   PYTHONHOME, library, GTK and data paths removed, which broke umu-run/Proton), uses the server

@@ -1,6 +1,6 @@
 [package]
 name = "nexus-launcher"
-version = "2.0.0"
+version = "2.0.1"
 description = "WildStar launcher and addon manager for the Bezgelor community server"
 authors = ["voxan-dev"]
 license-file = "../LICENSE"
