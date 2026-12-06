@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Linux game start: `bezgelor-launcher` now gets a clean environment (the AppImage's
+  PYTHONHOME, library, GTK and data paths removed, which broke umu-run/Proton), uses the server
+  from `~/.config/bezgelor/linux.conf` unless another server is set in the launcher, and a refused
+  start (no umu-run, client not found, no 32-bit loader …) is reported with its error instead of
+  "WildStar started." The launch command runs off the UI thread.
+- Bezgelor's `bezgelor-linux.sh play` (Bezgelor repository): a `/lang XX` after `--`
+  replaces the default `/lang en` instead of being added as a second one.
+
 ## 2.0.0 — 2026-12-05
 
 Rewritten with Tauri 2: one code base for Windows, Linux and macOS.

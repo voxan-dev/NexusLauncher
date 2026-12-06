@@ -220,20 +220,164 @@ fn launch_platform(exe: &Path, host: &str, lang: &str, _cfg: &Map<String, Value>
 }
 
 #[cfg(target_os = "linux")]
-fn launch_platform(exe: &Path, host: &str, lang: &str, _cfg: &Map<String, Value>) -> Result<(), String> {
+fn launch_platform(
+    exe: &Path,
+    host: &str,
+    lang: &str,
+    cfg: &Map<String, Value>,
+) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
     let launcher = find_bezgelor_launcher().ok_or("linux_no_launcher")?;
+    let (conf_server, _, _) = bezgelor_linux_conf();
     let mut cmd = std::process::Command::new(launcher);
-    cmd.args(["play", "--server", host, "--client-dir"]).arg(client_dir_of(exe));
+    cmd.arg("play");
+    if let Some(h) = linux_server_arg(&crate::config::server_url(cfg), host, &conf_server) {
+        cmd.args(["--server", &h]);
+    }
+    cmd.arg("--client-dir").arg(client_dir_of(exe));
     if lang != "en" {
-        // bezgelor-launcher always passes /lang en; arguments after -- are appended
+        // bezgelor-launcher puts /lang en into its command line; a newer one replaces it with
+        // a /lang given after --, an older one appends it
         cmd.args(["--", "/lang", lang]);
     }
+    let (remove, set) = child_env_fixes(std::env::vars());
+    for k in remove {
+        cmd.env_remove(k);
+    }
+    cmd.envs(set);
+    // Errors before bezgelor-launcher opens its own log go to stderr: keep them in a file.
+    let err_path = std::env::temp_dir().join("nexus-launcher-play.err");
+    let stderr = std::fs::File::create(&err_path)
+        .map(std::process::Stdio::from)
+        .unwrap_or_else(|_| std::process::Stdio::null());
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(stderr)
         .process_group(0);
-    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    let log_file = bezgelor_log_file();
+    let log_start = std::fs::metadata(&log_file).map(|m| m.len()).unwrap_or(0);
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    // bezgelor-launcher checks the setup and then becomes umu-run (exec), which keeps running
+    // with the game. An exit within the first seconds means it refused to start: say why.
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(4) {
+        match child.try_wait() {
+            Ok(Some(st)) if st.success() => return Ok(()),
+            Ok(Some(st)) => {
+                let early = std::fs::read_to_string(&err_path).unwrap_or_default();
+                // only what this start added to the log
+                let log = std::fs::read(&log_file)
+                    .ok()
+                    .and_then(|b| b.get(log_start as usize..).map(|b| b.to_vec()))
+                    .map(|b| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default();
+                return Err(play_failure(st.code(), &early, &log));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(150)),
+            Err(_) => break,
+        }
+    }
+    // reap it when the game ends, so no zombie is left behind
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+/// The --server for bezgelor-launcher: the launcher's own server, unless that is the default
+/// and the Linux installer's configuration names one (what `bezgelor-launcher play` uses alone).
+fn linux_server_arg(server_url: &str, host: &str, conf_server: &str) -> Option<String> {
+    if server_url == crate::config::DEFAULT_SERVER && !conf_server.trim().is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+/// bezgelor-launcher's log (it writes there when not started from a terminal).
+fn bezgelor_log_file() -> PathBuf {
+    std::env::var_os("WILDSTAR_LOG_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| xdg("XDG_DATA_HOME", ".local/share").join("bezgelor/logs"))
+        .join("launcher.log")
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+/// The message for a bezgelor-launcher that exited early: its "Error:" line (from stderr, or
+/// from what this start added to its log), else the last line it wrote, else the exit code.
+fn play_failure(code: Option<i32>, early: &str, log: &str) -> String {
+    let ansi = regex::Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").unwrap();
+    let text = ansi.replace_all(&format!("{early}\n{log}"), "").to_string();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let pick = lines
+        .iter()
+        .rev()
+        .find_map(|l| l.strip_prefix("Error:"))
+        .map(|l| l.trim().to_string())
+        .or_else(|| {
+            lines
+                .last()
+                .filter(|l| !l.ends_with("---"))
+                .map(|l| l.to_string())
+        });
+    let code = code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
+    match pick {
+        Some(m) => format!("bezgelor-launcher: {m}"),
+        None => format!(
+            "bezgelor-launcher exited (code {code}); log: {}",
+            bezgelor_log_file().display()
+        ),
+    }
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+/// The environment for bezgelor-launcher without what the AppImage runtime set for the launcher
+/// itself: paths into the mounted image (PYTHONHOME, PYTHONPATH, LD_LIBRARY_PATH, GTK/GIO/GStreamer
+/// modules, XDG_DATA_DIRS) and its own variables. umu-run is a Python program and Proton loads
+/// system libraries, so these break the game start. Returns (variables to remove, to set).
+fn child_env_fixes(
+    vars: impl Iterator<Item = (String, String)>,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let vars: Vec<(String, String)> = vars.collect();
+    let appdir = vars
+        .iter()
+        .find(|(k, _)| k == "APPDIR")
+        .map(|(_, v)| v.trim_end_matches('/').to_string())
+        .filter(|v| v.len() > 1);
+    let in_image = appdir.is_some() || vars.iter().any(|(k, _)| k == "APPIMAGE");
+    let (mut remove, mut set) = (Vec::new(), Vec::new());
+    for (k, v) in &vars {
+        let own = matches!(
+            k.as_str(),
+            "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD" | "GDK_BACKEND"
+        ) || k.starts_with("APPIMAGE_");
+        if in_image && own {
+            remove.push(k.clone());
+            continue;
+        }
+        let Some(dir) = &appdir else { continue };
+        if !v.contains(dir.as_str()) {
+            continue;
+        }
+        let kept: Vec<&str> = v
+            .split(':')
+            .filter(|p| !p.is_empty() && *p != dir && !p.starts_with(&format!("{dir}/")))
+            .collect();
+        if kept.is_empty() || !v.contains(':') {
+            remove.push(k.clone());
+        } else {
+            set.push((k.clone(), kept.join(":")));
+        }
+    }
+    (remove, set)
 }
 
 #[cfg(target_os = "macos")]
@@ -281,5 +425,64 @@ mod tests {
         assert_eq!(installed_langs(&t.path().join("WS").to_string_lossy()), vec!["en", "de"]);
         let exe2 = find_exe(&t.path().join("WS/Client64").to_string_lossy()).unwrap();
         assert_eq!(client_dir_of(&exe2), t.path().join("WS"));
+    }
+
+    #[test]
+    fn linux_server_choice() {
+        let d = crate::config::DEFAULT_SERVER;
+        assert_eq!(linux_server_arg(d, "bezgelor.com", "my.server"), None);
+        assert_eq!(
+            linux_server_arg(d, "bezgelor.com", ""),
+            Some("bezgelor.com".into())
+        );
+        assert_eq!(
+            linux_server_arg("https://other.example", "other.example", "my.server"),
+            Some("other.example".into())
+        );
+    }
+
+    #[test]
+    fn appimage_env_is_cleaned() {
+        let v = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let (remove, set) = child_env_fixes(
+            vec![
+                v("APPDIR", "/tmp/.mount_NexusX"),
+                v("APPIMAGE", "/home/s/Nexus.AppImage"),
+                v("GDK_BACKEND", "x11"),
+                v("PYTHONHOME", "/tmp/.mount_NexusX/usr"),
+                v("LD_LIBRARY_PATH", "/tmp/.mount_NexusX/usr/lib:/opt/x"),
+                v(
+                    "XDG_DATA_DIRS",
+                    "/tmp/.mount_NexusX/usr/share:/usr/local/share:/usr/share",
+                ),
+                v("HOME", "/home/s"),
+                v("PROTONPATH", "GE-Proton"),
+            ]
+            .into_iter(),
+        );
+        for k in ["APPDIR", "APPIMAGE", "GDK_BACKEND", "PYTHONHOME"] {
+            assert!(remove.contains(&k.to_string()), "{k}");
+        }
+        assert!(set.contains(&v("LD_LIBRARY_PATH", "/opt/x")));
+        assert!(set.contains(&v("XDG_DATA_DIRS", "/usr/local/share:/usr/share")));
+        assert_eq!(remove.len() + set.len(), 6);
+        // outside an AppImage nothing changes (GDK_BACKEND is the user's own then)
+        let (r, s) =
+            child_env_fixes(vec![v("GDK_BACKEND", "wayland"), v("HOME", "/h")].into_iter());
+        assert!(r.is_empty() && s.is_empty());
+    }
+
+    #[test]
+    fn play_failure_message() {
+        let log = "\n--- 2026-12-06 11:00:00 ---\nNo client folder is set; using /x\n\x1b[31mError:\x1b[0m umu-run not found. Run: bezgelor-launcher doctor\n";
+        assert_eq!(
+            play_failure(Some(1), "", log),
+            "bezgelor-launcher: umu-run not found. Run: bezgelor-launcher doctor"
+        );
+        assert_eq!(
+            play_failure(Some(1), "Error: 'x y' is not a valid server address.\n", ""),
+            "bezgelor-launcher: 'x y' is not a valid server address."
+        );
+        assert!(play_failure(Some(2), "", "").contains("code 2"));
     }
 }

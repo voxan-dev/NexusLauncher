@@ -111,7 +111,8 @@ fn game_check(dir: String) -> Option<String> {
     game::find_exe(&dir).map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+/// async: on Linux it waits a few seconds to report a refused start, off the UI thread
+#[tauri::command(async)]
 fn launch_game(state: State<AppState>) -> Result<(), String> {
     game::launch(&state.config.load())
 }

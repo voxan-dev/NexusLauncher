@@ -73,8 +73,12 @@ anyway (portable mode works there too); on macOS the `.app` can live anywhere.
 [download page](https://bezgelor.com/download) (`bezgelor-linux.sh install`). The launcher reads
 client folder and prefix from `~/.config/bezgelor/linux.conf`, installs addons into the prefix
 (`drive_c/users/steamuser/AppData/Roaming/NCSOFT/WildStar/Addons`) and starts the game through
-`bezgelor-launcher`. A game language other than English is passed as an extra `/lang` after the
-installer's own `/lang en` (untested whether the client takes the last one).
+`bezgelor-launcher`, with the same environment a terminal start has (the AppImage's own library
+and Python paths are removed first). The server is the one from `linux.conf` unless a different
+server is set in the launcher. If `bezgelor-launcher` refuses to start (no umu-run, client not found,
+missing 32-bit loader …), its error is shown in the launcher's log. A game language other than
+English is passed as `-- /lang de`; a current `bezgelor-launcher` uses it in place of its `/lang en`
+(an older one adds it after; update it by running the installer again).
 
 **macOS:** Settings → set the path of `wildstar-wine.sh` (from a checkout of the Bezgelor
 repository, `tools/macos/`), the Wine binary and the prefix/bottle.
