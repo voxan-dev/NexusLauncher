@@ -194,7 +194,6 @@ function recommended(): (Src & { desc: string; tested?: boolean })[] {
   const server = S.info?.server ?? "https://bezgelor.com";
   const base: (Src & { desc: string; tested?: boolean })[] = [
     { kind: "url", url: `${server}/downloads/field-kit.zip`, title: tr("rec_fieldkit"), desc: tr("rec_fieldkit_desc"), default_name: "BezgelorFieldKit" },
-    { kind: "git", url: "https://github.com/voxan-dev/BezLFG", title: tr("rec_bezlfg"), desc: tr("rec_bezlfg_desc") },
   ];
   const coll = (S.collection ?? [])
     .filter((a) => a.folders?.length)
