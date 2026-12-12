@@ -108,6 +108,12 @@ npm run tauri dev      # run
 npm run tauri build    # installers in src-tauri/target/release/bundle/
 ```
 
+Debug builds (`npm run tauri dev`) use a local Bezgelor server by default: website and portal at
+`http://127.0.0.1:4000`, the game is started with `/auth 127.0.0.1`. `NEXUS_DEV_SERVER` sets another
+URL (HTTPS, or plain HTTP to a loopback address); another server set in Settings still wins (a
+saved bezgelor.com does not). Release builds
+stay HTTPS-only and default to bezgelor.com.
+
 Tests: `npx tsc` and `cargo test --manifest-path src-tauri/Cargo.toml`. Debug builds read the
 website from local files when `NEXUS_FAKE_SITE` points to a folder with `home.html`, `news.html`
 and `community_release-notes.html` (UI tests without network; not in release builds).

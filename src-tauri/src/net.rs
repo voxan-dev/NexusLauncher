@@ -36,9 +36,10 @@ fn client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent(UA)
-            .https_only(true)
+            // debug builds may talk plain HTTP to a local server (check_url allows only loopback)
+            .https_only(!cfg!(debug_assertions))
             .redirect(Policy::custom(|attempt| {
-                if attempt.url().scheme() != "https" {
+                if !crate::config::allowed_url(attempt.url().as_str()) {
                     attempt.error("redirect to a non-HTTPS URL refused")
                 } else if attempt.previous().len() > 10 {
                     attempt.stop()
@@ -54,7 +55,7 @@ fn client() -> &'static reqwest::Client {
 
 pub fn check_url(url: &str, allowed: &[String]) -> Result<url::Url, String> {
     let u = url::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
-    if u.scheme() != "https" {
+    if !crate::config::allowed_url(url) {
         return Err(format!("refusing non-HTTPS URL: {url}"));
     }
     let host = u.host_str().unwrap_or("").to_lowercase();

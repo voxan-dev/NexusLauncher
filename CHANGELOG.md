@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Debug builds (`npm run tauri dev`) default to a local server (`http://127.0.0.1:4000`, game host
+  127.0.0.1; `NEXUS_DEV_SERVER` overrides it) and allow plain HTTP to loopback addresses only.
+
 ## 2.0.1 — 2026-12-06
 
 Linux fixes, tested on CachyOS.
