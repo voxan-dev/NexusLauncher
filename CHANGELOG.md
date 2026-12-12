@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Debug builds (`npm run tauri dev`) also accept `http://localhost`, `http://127.0.0.1` or
+  `http://[::1]` as the server URL, so the launcher can be tested against a local development
+  server; release builds stay HTTPS-only.
+
 ## 2.0.1 — 2026-12-06
 
 Linux fixes, tested on CachyOS.

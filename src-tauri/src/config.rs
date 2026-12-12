@@ -51,10 +51,15 @@ pub fn get_str(cfg: &Map<String, Value>, key: &str) -> Option<String> {
     cfg.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
-/// The server's base URL: HTTPS only, no trailing slash; anything else falls back to the default.
+/// The server's base URL: HTTPS only (debug builds also take `http://localhost`),
+/// no trailing slash; anything else falls back to the default.
 pub fn server_url(cfg: &Map<String, Value>) -> String {
     match get_str(cfg, "server") {
-        Some(s) if s.starts_with("https://") && url::Url::parse(&s).is_ok() => {
+        Some(s)
+            if url::Url::parse(&s)
+                .map(|u| u.scheme() == "https" || crate::net::is_local_http(&u))
+                .unwrap_or(false) =>
+        {
             s.trim_end_matches('/').to_string()
         }
         _ => DEFAULT_SERVER.to_string(),

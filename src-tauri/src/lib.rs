@@ -63,6 +63,8 @@ fn app_info(app: AppHandle, state: State<AppState>) -> Value {
         "client_langs": game::installed_langs(&game::detect_game_dir(&cfg)),
         "bezgelor_launcher": game::find_bezgelor_launcher(),
         "server": server_url(&cfg),
+        // debug builds also take http://localhost as the server (local development server)
+        "dev": cfg!(debug_assertions),
     })
 }
 
