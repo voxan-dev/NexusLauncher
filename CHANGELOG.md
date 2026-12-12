@@ -5,7 +5,8 @@
 - Client download from the Internet Archive (item `wildstar_client`): only the 64-bit client, the
   game data and the chosen language packs, read by HTTP range requests from the 17 GB ZIP, each
   file checked by its CRC-32; a stopped download continues with the next missing file. Opens from
-  the footer button when no client is found, or from Settings → *Download…*.
+  the footer button when no client is found, or from Settings → *Download…*. 8 parallel
+  connections over both storage servers of the item; the dialog shows speed and time left.
 - Debug builds (`npm run tauri dev`) default to a local server (`http://127.0.0.1:4000`, game host
   127.0.0.1; `NEXUS_DEV_SERVER` overrides it) and allow plain HTTP to loopback addresses only.
   In a debug build the settings also save a local server URL (`http://localhost`, `http://127.0.0.1`, `http://[::1]`).
