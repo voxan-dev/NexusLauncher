@@ -4,6 +4,7 @@
 
 - Debug builds (`npm run tauri dev`) default to a local server (`http://127.0.0.1:4000`, game host
   127.0.0.1; `NEXUS_DEV_SERVER` overrides it) and allow plain HTTP to loopback addresses only.
+  In a debug build the settings also save a local server URL (`http://localhost`, `http://127.0.0.1`, `http://[::1]`).
 
 ## 2.0.1 — 2026-12-06
 

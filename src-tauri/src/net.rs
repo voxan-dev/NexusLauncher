@@ -1,6 +1,8 @@
 //! HTTPS-only networking with host allowlists (carried over from Octo Updater):
 //! the first URL of every request must be HTTPS on an allowed host, redirects
 //! must stay on HTTPS. TLS verification uses rustls with the webpki roots.
+//! Debug builds also accept plain HTTP to this machine (`localhost`, `127.0.0.1`,
+//! `[::1]`), so the launcher can be tested against a local development server.
 
 use reqwest::header::HeaderMap;
 use reqwest::redirect::Policy;
@@ -30,6 +32,11 @@ pub const API_HOSTS: &[&str] = &[
     "codeberg.org",
     "api.cfwidget.com",
 ];
+
+/// Debug builds only: a plain-HTTP URL on this machine (a local development server).
+pub fn is_local_http(u: &url::Url) -> bool {
+    cfg!(debug_assertions) && u.scheme() == "http" && crate::config::is_loopback(u.host_str().unwrap_or(""))
+}
 
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -122,4 +129,20 @@ pub async fn get_json(url: &str, allowed: &[String]) -> Result<serde_json::Value
 pub async fn get_text(url: &str, allowed: &[String]) -> Result<String, String> {
     let (bytes, _) = get(url, allowed, 20).await?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_http_only_in_debug_and_only_loopback() {
+        let allowed = vec!["localhost".to_string(), "bezgelor.com".to_string()];
+        assert!(check_url("https://bezgelor.com/x", &allowed).is_ok());
+        assert!(check_url("http://bezgelor.com/x", &allowed).is_err());
+        let local = check_url("http://localhost:4000/news", &allowed);
+        assert_eq!(local.is_ok(), cfg!(debug_assertions));
+        let u = url::Url::parse("http://192.168.1.5:4000/").unwrap();
+        assert!(!is_local_http(&u));
+    }
 }

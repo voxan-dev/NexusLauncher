@@ -30,6 +30,7 @@ interface Info {
   client_langs: string[];
   bezgelor_launcher: string | null;
   server: string;
+  dev: boolean;
 }
 
 interface SourceEntry {
@@ -774,12 +775,14 @@ function openSettings() {
   const close = () => { applyTheme(S.config.theme); overlay.remove(); };
   const save = async () => {
     const srv = server.value.trim().replace(/\/+$/, "");
+    // debug builds also take a local development server over plain HTTP
+    const localDev = info.dev && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(srv);
     const patch: Record<string, unknown> = {
       game_dir: game.value.trim() || null,
       addons_dir: addons.value.trim() && addons.value.trim() !== info.default_addons_dir ? addons.value.trim() : null,
       client_lang: clientLang.value,
       ui_lang: uiLang.value,
-      server: srv.startsWith("https://") ? srv : null,
+      server: srv.startsWith("https://") || localDev ? srv : null,
       minimize_on_launch: minimize.checked,
       theme: theme.value === "nexus" ? null : theme.value,
     };
